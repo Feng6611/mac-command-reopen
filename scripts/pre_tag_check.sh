@@ -136,6 +136,13 @@ else
 fi
 grep -q 'analytics' PRIVACY.md && pass "PRIVACY.md discloses analytics" || bad "PRIVACY.md does not mention analytics"
 
+echo "5c. Mechanical code rules"
+if "$ROOT/scripts/check_agent_rules.sh" >/tmp/pre_tag_check_rules.log 2>&1; then
+  pass "DesignSystem caps, PostHog import boundary, and UI rules"
+else
+  bad "scripts/check_agent_rules.sh failed; see /tmp/pre_tag_check_rules.log"
+fi
+
 echo "6. Kiki dependencies"
 floating="$(awk '
   /XCRemoteSwiftPackageReference "Kiki/ {kiki=1}
@@ -172,10 +179,11 @@ for pair in "Kiki_mackit:Kiki_mackit" "KikiCommerceKit:KikiCommerceKit" "KikiAna
 done
 
 echo "7. Trial and paywall"
-# Behavior contract, enforced by tests: new installs get a 2-day trial, installs
-# that already had a trial keep 14 days; finishing onboarding always shows the
-# paywall (App Store build, non-owners); a trial older than 3 days shows it once
-# a day at 10 reopens; it opens once when the trial ends; never for owners.
+# Behavior contract, enforced by tests: new installs get a 7-day trial, 1.5.2
+# installs keep 2 days, pre-1.5.2 installs keep 14 days; finishing onboarding
+# reaches the paywall step (App Store build, non-owners); a trial older than 3
+# days shows it once a day at 10 reopens; it opens once when the trial ends;
+# never for owners.
 if [ "$SKIP_TESTS" -eq 1 ]; then
   warn "tests skipped (--skip-tests)"
 else
