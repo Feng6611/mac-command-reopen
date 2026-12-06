@@ -27,7 +27,22 @@ final class WindowReopenExecutor {
         let reason: Reason
         let durationMs: Int
         let dailyAttemptIndex: Int
+        /// Populated only for `no_window_observed`: whether the process owns any
+        /// off-screen standard window (minimized or on another Space).
+        let offscreenWindowPresent: Bool?
         var outcome: Outcome { reason.outcome }
+
+        init(
+            reason: Reason,
+            durationMs: Int,
+            dailyAttemptIndex: Int,
+            offscreenWindowPresent: Bool? = nil
+        ) {
+            self.reason = reason
+            self.durationMs = durationMs
+            self.dailyAttemptIndex = dailyAttemptIndex
+            self.offscreenWindowPresent = offscreenWindowPresent
+        }
     }
 
     private struct Attempt {
@@ -199,7 +214,17 @@ final class WindowReopenExecutor {
         guard let reason = await observeWindow(ownerPID: pid, bundleID: requestedBundleID, requestID: requestID) else { return }
         guard pendingVerifications[requestedBundleID]?.id == requestID else { return }
         guard reason == .windowObserved else {
-            finish(bundleID: requestedBundleID, requestID: requestID, reason: reason)
+            let offscreenPresent: Bool? = reason == .noWindowObserved
+                ? windowInfoProvider.allWindowInfo().map {
+                    WindowInspector.hasOffscreenStandardWindow(ownerPID: pid, windowInfoList: $0)
+                }
+                : nil
+            finish(
+                bundleID: requestedBundleID,
+                requestID: requestID,
+                reason: reason,
+                offscreenWindowPresent: offscreenPresent
+            )
             return
         }
         let recordedBundleID = openedBundleID ?? requestedBundleID
@@ -213,13 +238,23 @@ final class WindowReopenExecutor {
         finish(bundleID: requestedBundleID, requestID: requestID, reason: .windowObserved)
     }
 
-    private func finish(bundleID: String, requestID: UUID, reason: Result.Reason) {
+    private func finish(
+        bundleID: String,
+        requestID: UUID,
+        reason: Result.Reason,
+        offscreenWindowPresent: Bool? = nil
+    ) {
         guard let attempt = pendingVerifications[bundleID], attempt.id == requestID else { return }
         pendingVerifications[bundleID] = nil
         attempt.timeout?.cancel()
         let elapsed = attempt.startedAt.duration(to: .now).components
         let milliseconds = max(0, Int(elapsed.seconds * 1_000 + elapsed.attoseconds / 1_000_000_000_000_000))
-        let result = Result(reason: reason, durationMs: milliseconds, dailyAttemptIndex: attempt.dailyIndex)
+        let result = Result(
+            reason: reason,
+            durationMs: milliseconds,
+            dailyAttemptIndex: attempt.dailyIndex,
+            offscreenWindowPresent: offscreenWindowPresent
+        )
         AppLogger.activation.info("Reopen result: \(result.outcome.rawValue, privacy: .public), \(reason.rawValue, privacy: .public), \(milliseconds)ms.")
         onResult?(result)
     }

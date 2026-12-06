@@ -169,7 +169,7 @@ struct SettingsView: View {
                             route.presentTrialExitOfferDebugPreview()
                         },
                         onPresentReviewPrompt: {
-                            ReopenStatsStore.shared.presentCustomReviewPromptPreview()
+                            ReopenStatsStore.shared.requestSystemReviewForDebug()
                         }
                     )
                 } header: {

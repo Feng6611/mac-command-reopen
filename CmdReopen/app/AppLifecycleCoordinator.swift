@@ -18,7 +18,6 @@ import KikiCommerceCore
 final class AppLifecycleCoordinator {
     private enum Constants {
         static let commerceRefreshThrottle: TimeInterval = 5 * 60
-        static let reviewPromptDelayNanoseconds: UInt64 = 1_500_000_000
     }
 
     static var shared: AppLifecycleCoordinator { AppComposition.shared.lifecycle }
@@ -63,6 +62,7 @@ final class AppLifecycleCoordinator {
         // Lazy initialization at the first interaction would miss idle launches
         // and classify a fresh installation as an existing analytics rollout.
         _ = CommandReopenAnalytics.shared
+        migrateStuckOnboardingIfNeeded()
         // Onboarding runs the Cmd+Tab tutorial, which needs a real app to tab
         // to and from, so a launch that will present it starts as .regular.
         // Every other launch is the steady state: menu bar only.
@@ -73,6 +73,28 @@ final class AppLifecycleCoordinator {
         let shouldStartRegular = accessController.shouldShowOnboarding
 #endif
         NSApp.setActivationPolicy(shouldStartRegular ? .regular : .accessory)
+    }
+
+    /// Users from earlier builds who closed onboarding early kept
+    /// `hasSeenOnboarding == false` even after starting a trial or restoring
+    /// windows, causing repeated Welcome launches and blocking the expired
+    /// paywall (`!isFirstLaunch`). Mark them migrated once before launch policy
+    /// is decided.
+    private func migrateStuckOnboardingIfNeeded(defaults: UserDefaults = .standard) {
+#if DEBUG
+        guard !DebugNewInstallSession.isActive else { return }
+#endif
+        AppDefaults.migrateLegacyKeys(in: defaults)
+        guard !defaults.bool(forKey: AppDefaults.RawKey.hasSeenOnboarding) else { return }
+        if defaults.object(forKey: AppDefaults.RawKey.trialStartDate) != nil {
+            defaults.set(true, forKey: AppDefaults.RawKey.hasSeenOnboarding)
+            CommandReopenAnalytics.track(CommandReopenEvent.onboardingMigrated(reason: .existingTrial))
+            AppLogger.lifecycle.notice("Migrated stuck onboarding flag for installation with an existing trial.")
+        } else if reopenStatsStore.totalSuccessfulReopens > 0 {
+            defaults.set(true, forKey: AppDefaults.RawKey.hasSeenOnboarding)
+            CommandReopenAnalytics.track(CommandReopenEvent.onboardingMigrated(reason: .existingUsage))
+            AppLogger.lifecycle.notice("Migrated stuck onboarding flag for installation with existing reopen history.")
+        }
     }
 
     func applicationDidFinishLaunching() {
@@ -107,7 +129,6 @@ final class AppLifecycleCoordinator {
         )
 #endif
         bindUpgradePrompt()
-        scheduleLaunchReviewRequest()
 
         // Ensure no windows are visible for the menu-bar-only idle state.
         NSApp.windows.forEach { $0.orderOut(nil) }
@@ -221,6 +242,12 @@ final class AppLifecycleCoordinator {
             return
         }
 #endif
+        // If cold launch started as .regular expecting onboarding but commerce
+        // skipped presentation (for example due to an initial refresh failure),
+        // return to the menu-bar-only steady state instead of staying in the Dock.
+        if !isOnboardingVisible, NSApp.activationPolicy() != .accessory {
+            NSApp.setActivationPolicy(.accessory)
+        }
 
         // An onboarding window opened from Settings is visible without this
         // launch having presented it, so the paywall waits rather than landing
@@ -271,13 +298,6 @@ final class AppLifecycleCoordinator {
         Task { @MainActor [weak self] in
             await Task.yield()
             await self?.completeInitialCommerceRefresh()
-        }
-    }
-
-    private func scheduleLaunchReviewRequest() {
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: Constants.reviewPromptDelayNanoseconds)
-            _ = reopenStatsStore.requestReviewIfEligible(for: .applicationLaunched)
         }
     }
 

@@ -26,6 +26,8 @@ final class AppComposition {
         false
 #endif
     }
+    private var milestoneReviewTask: Task<Void, Never>?
+
     lazy var reopenStats: ReopenStatsStore = {
         let store = ReopenStatsStore(isReviewAudienceEligible: { [weak self] in
             // Only ask someone the app is currently working for.
@@ -38,9 +40,26 @@ final class AppComposition {
 #endif
             self.reopenHints.reopenSucceeded(totalReopens: self.reopenStats.totalSuccessfulReopens)
             self.router.handleTrialUsage(todayReopenCount: todayCount)
+            self.scheduleMilestoneReviewRequest()
         }
         return store
     }()
+
+    /// Reaches satisfied background users after a brief natural pause following
+    /// a successful reopen, cancelled if another switch starts immediately.
+    private func scheduleMilestoneReviewRequest() {
+        milestoneReviewTask?.cancel()
+        milestoneReviewTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            guard !Task.isCancelled,
+                  let self,
+                  !OnboardingWindowController.shared.isVisible,
+                  !self.settingsNavigation.isPresenting else {
+                return
+            }
+            _ = self.reopenStats.requestReviewIfEligible(for: .reopenMilestone)
+        }
+    }
     lazy var reopenHints = ReopenHintPresenter(isOnboardingComplete: {
         Defaults[AppDefaults.hasSeenOnboarding]
     })

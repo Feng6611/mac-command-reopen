@@ -57,6 +57,7 @@ struct ReopenStatsView: View {
     @State private var timeRange: StatTimeRange = .day
     @State private var heroTarget: Double = 0
     @State private var appeared = false
+    @State private var reviewRequestTask: Task<Void, Never>?
 
     private var trendData: [(date: Date, count: Int)] {
         switch timeRange {
@@ -86,8 +87,22 @@ struct ReopenStatsView: View {
         .onAppear {
             guard !appeared else { return }
             appeared = true
-            _ = reopenStatsStore.requestReviewIfEligible(for: .statsOpened)
             updateHeroTotal()
+            reviewRequestTask?.cancel()
+            reviewRequestTask = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                guard !Task.isCancelled,
+                      SettingsWindowController.shared.isVisible,
+                      NSApp.keyWindow != nil,
+                      !SettingsNavigationModel.shared.isPresenting else {
+                    return
+                }
+                _ = reopenStatsStore.requestReviewIfEligible(for: .statsOpened)
+            }
+        }
+        .onDisappear {
+            reviewRequestTask?.cancel()
+            reviewRequestTask = nil
         }
         .onChange(of: reopenStatsStore.totalSuccessfulReopens) { _ in
             updateHeroTotal()

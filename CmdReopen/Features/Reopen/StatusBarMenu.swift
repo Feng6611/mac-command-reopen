@@ -22,9 +22,7 @@ final class StatusBarMenuController {
     private static let appDisplayName = "Command Reopen"
 
     private var menuBarController: KikiMenuBarController?
-    private let model = StatusBarMenuModel(reviewPromptRequester: { trigger in
-        _ = ReopenStatsStore.shared.requestReviewIfEligible(for: trigger)
-    })
+    private let model = StatusBarMenuModel()
     private weak var activationMonitor: ActivationMonitor?
     private weak var accessController: AppAccessController?
     private let iconSettings: MenuBarIconSettings
@@ -188,8 +186,8 @@ final class StatusBarMenuController {
         let accessModel = CommandAccessModel.shared
 
         if accessModel.activeWinbackOffer != nil {
-            return AppLanguage.shared.string(localized: "20% off",
-                comment: "Badge on the win-back plan card naming the discount.")
+            return AppLanguage.shared.string(localized: "Limited time",
+                comment: "Badge on the win-back plan card and the menu bar upgrade item while the lower lifetime price is available. Names no percentage: the discount differs by storefront.")
         }
 
         switch accessModel.status {
@@ -233,7 +231,6 @@ final class StatusBarMenuModel: ObservableObject {
     private let launchManager: LaunchAtLoginManaging
     private let urlOpener: URLOpening
     private let applicationPresenter: ApplicationPresenting
-    private let reviewPromptRequester: (ReviewPromptTrigger) -> Void
     private let totalReopensProvider: () -> Int
     private let launchAtLoginOutcomePresenter: (LaunchAtLoginOutcome) -> Void
 
@@ -272,7 +269,6 @@ final class StatusBarMenuModel: ObservableObject {
         launchManager: LaunchAtLoginManaging? = nil,
         urlOpener: URLOpening? = nil,
         applicationPresenter: ApplicationPresenting? = nil,
-        reviewPromptRequester: @escaping (ReviewPromptTrigger) -> Void,
         totalReopensProvider: (() -> Int)? = nil,
         launchAtLoginOutcomePresenter: ((LaunchAtLoginOutcome) -> Void)? = nil
     ) {
@@ -283,7 +279,6 @@ final class StatusBarMenuModel: ObservableObject {
         self.launchManager = resolvedLaunchManager
         self.urlOpener = urlOpener ?? WorkspaceURLOpener()
         self.applicationPresenter = applicationPresenter ?? SharedApplicationPresenter()
-        self.reviewPromptRequester = reviewPromptRequester
         self.totalReopensProvider = resolvedTotalReopensProvider
         self.launchAtLoginOutcomePresenter = launchAtLoginOutcomePresenter
             ?? { LaunchAtLoginApproval.present(for: $0) }
@@ -297,12 +292,8 @@ final class StatusBarMenuModel: ObservableObject {
     }
 
     func setLaunchAtLogin(_ isEnabled: Bool) {
-        let wasEnabled = launchAtLoginEnabled
         let outcome = launchManager.setEnabled(isEnabled)
         launchAtLoginEnabled = launchManager.isEnabled
-        if !wasEnabled, launchAtLoginEnabled {
-            reviewPromptRequester(.launchAtLoginEnabled)
-        }
         // The menu closes the moment the item is clicked, so a login item left
         // waiting for approval would otherwise show as a check mark that never
         // appears, with nowhere for the explanation to go.

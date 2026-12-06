@@ -1,5 +1,25 @@
 # Changelog / 更新日志
 
+## 1.5.7 — 2026-12-06
+
+Mac App Store release / Mac App Store 版
+
+### English
+
+- Fixed: on a fresh Mac App Store install, Command Reopen could stay hidden from the Command-Tab switcher during the first-run demo, causing the minimize walkthrough to time out.
+- Improved the first-run walkthrough: "Skip This Step" is now available from the start, instructions are clearer, and closing setup early no longer re-opens the walkthrough on every launch.
+- Replaced the custom in-app review window with macOS’s native App Store rating prompt, shown only after meaningful use or purchase.
+- Cleaned up the post-trial offer card to show accurate local pricing without a hardcoded percentage or external download link.
+- Analytics: added zero-permission off-screen window diagnostics on failed restore checks and walkthrough state diagnostics. No app names or window titles are sent.
+
+### 中文
+
+- 修复：Mac App Store 版首次安装时，新手演示阶段 Command Reopen 可能未出现在 Command-Tab 切换器中，导致最小化演示超时。
+- 优化新手引导：“跳过这一步”现在从一开始即可点选，操作提示更清晰，提前关闭引导窗口后不再在每次启动时反复弹出。
+- 移除应用内自定义评分弹窗，改为仅在使用稳定后或购买完成时调用 macOS 原生 App Store 评分弹窗。
+- 简化试用结束后的限时优惠卡片：以本地划线原价展示优惠，移除固定百分比文案与外部下载链接。
+- 统计：在窗口复原未观测到前台窗口时新增零权限离屏窗口诊断，以及引导演示状态诊断；不发送 App 名称或窗口标题。
+
 ## 1.5.6 — 2026-11-27
 
 Mac App Store release / Mac App Store 版

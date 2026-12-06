@@ -11,12 +11,24 @@ import Foundation
 
 protocol WindowInfoListing {
     func onScreenWindowInfo() -> [[String: Any]]?
+    func allWindowInfo() -> [[String: Any]]?
+}
+
+extension WindowInfoListing {
+    func allWindowInfo() -> [[String: Any]]? { nil }
 }
 
 struct CoreGraphicsWindowInfoProvider: WindowInfoListing {
     func onScreenWindowInfo() -> [[String: Any]]? {
         CGWindowListCopyWindowInfo(
             [.optionOnScreenOnly, .excludeDesktopElements],
+            kCGNullWindowID
+        ) as? [[String: Any]]
+    }
+
+    func allWindowInfo() -> [[String: Any]]? {
+        CGWindowListCopyWindowInfo(
+            [.optionAll, .excludeDesktopElements],
             kCGNullWindowID
         ) as? [[String: Any]]
     }

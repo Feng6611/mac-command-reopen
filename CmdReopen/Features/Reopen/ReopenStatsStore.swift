@@ -77,6 +77,10 @@ final class ReopenStatsStore: ObservableObject {
         snapshot.totalSuccessfulReopens
     }
 
+    var totalActiveDays: Int {
+        snapshot.dailyCounts.values.filter { $0 > 0 }.count
+    }
+
     var todayCount: Int {
         let key = Self.dayKeyFormatter.string(from: Date())
         return snapshot.dailyCounts[key] ?? 0
@@ -282,17 +286,14 @@ final class ReopenStatsStore: ObservableObject {
         reviewPromptPolicy.requestReviewIfEligible(
             for: trigger,
             totalSuccessfulReopens: totalSuccessfulReopens,
-            leadAppName: topApps(1).first?.displayName,
+            activeDays: totalActiveDays,
             now: now
         )
     }
 
 #if DEBUG
-    func presentCustomReviewPromptPreview() {
-        reviewPromptPolicy.presentCustomReviewPromptPreview(
-            totalSuccessfulReopens: totalSuccessfulReopens,
-            leadAppName: topApps(1).first?.displayName
-        )
+    func requestSystemReviewForDebug() {
+        reviewPromptPolicy.requestSystemReviewForDebug()
     }
 #endif
 

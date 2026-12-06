@@ -7,8 +7,8 @@ import Foundation
 import KikiCommerceCore
 
 /// The win-back offer Command Reopen makes when someone closes the paywall
-/// after their trial ended without buying: the lifetime unlock at 20% off,
-/// purchasable on the spot, or the free GitHub build.
+/// after their trial ended without buying: a time-limited discounted lifetime
+/// unlock, purchasable on the spot.
 ///
 /// Closing that paywall is the only moment the app knows for certain that the
 /// user decided not to pay, and the last one before they either forget the app

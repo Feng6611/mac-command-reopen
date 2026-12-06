@@ -127,11 +127,13 @@ private struct TryMinimizeStepView: View {
             appName: "Command Reopen",
             title: AppLanguage.shared.string("See it work"),
             appIcon: NSApp.applicationIconImage,
-            primaryAction: KikiOnboardingAction(title: AppLanguage.shared.string("Minimize This Window")) {
+            primaryAction: KikiOnboardingAction(
+                title: AppLanguage.shared.string("Minimize This Window"),
+                isEnabled: !model.isAttemptingMinimize
+            ) {
+                guard !model.isAttemptingMinimize else { return }
                 model.clearRetryHint()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
-                    onMinimize()
-                }
+                onMinimize()
             },
             tint: DS.Colors.brandPrimary,
             size: CommandReopenOnboardingFlow.windowSize,
@@ -147,14 +149,12 @@ private struct TryMinimizeStepView: View {
                 }
                 .padding(.top, DS.Spacing.lg)
 
-                Text(appLanguage.string("Click below, then press Command-Tab once — the window comes right back."))
+                Text(appLanguage.string(localized: "Click below, then press Command-Tab and choose Command Reopen. This window comes right back.",
+                    comment: "Onboarding tutorial instruction under the key-cap visual. Does not promise a single key press: the user may need to hold Command and press Tab more than once to reach the app."))
                     .font(.body)
                     .foregroundStyle(.secondary)
 
-                if model.showsStuckOptions {
-                    stuckOptions
-                        .transition(.opacity)
-                }
+                skipButton
             }
             .multilineTextAlignment(.center)
             .animation(.easeInOut(duration: 0.18), value: model.showsStuckOptions)
@@ -196,15 +196,31 @@ private struct TryMinimizeStepView: View {
         )
     }
 
-    /// After the first time the user does not come back, the step offers a way
-    /// past it. Cmd+Tab keeps working either way.
-    private var stuckOptions: some View {
+    /// The way past the step is there from the start, quietly, so nobody is
+    /// trapped behind a gesture they can't complete. After the first time the
+    /// user does not come back it becomes a real button. Cmd+Tab keeps working
+    /// either way.
+    @ViewBuilder
+    private var skipButton: some View {
+        if model.showsStuckOptions {
+            skipButtonBase
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+                .transition(.opacity)
+        } else {
+            skipButtonBase
+                .buttonStyle(.plain)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .transition(.opacity)
+        }
+    }
+
+    private var skipButtonBase: some View {
         Button(appLanguage.string(localized: "Skip This Step",
             comment: "Onboarding: skips the minimize-and-Cmd+Tab tutorial and goes on to the next step.")) {
             onSkip()
         }
-        .buttonStyle(.bordered)
-        .controlSize(.large)
     }
 
     private var retryHint: some View {
@@ -407,13 +423,18 @@ private struct FinishStepView: View {
                 Text(appLanguage.string("Launch at Login"))
                     .font(.callout.weight(.medium))
                 Text(appLanguage.string(localized: "Command Reopen only restores windows while it is running.",
-                    comment: "Explains why the final onboarding step turns on launch at login."))
+                    comment: "Explains, under the Launch at Login switch on the final onboarding step, why the user may want to turn it on."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
         }
         .toggleStyle(.switch)
         .tint(DS.Colors.brandPrimary)
+        // Opt-in only: the toggle reflects the system state and is never
+        // turned on for the user. Reported like the same switch in Settings.
+        .onChange(of: launchAtLoginManager.isEnabled) { isEnabled in
+            CommandReopenAnalytics.track(CommandReopenEvent.settingChanged(.launchAtLogin, enabled: isEnabled))
+        }
         .padding(DS.Spacing.lg)
         .frame(maxWidth: .infinity)
         .background(
@@ -667,6 +688,8 @@ final class OnboardingTryMinimizeModel: ObservableObject {
     /// Set by the first timeout and kept for the rest of the session: once
     /// someone has not come back, the way out stays visible on every retry.
     @Published private(set) var showsStuckOptions = false
+    /// Prevents queuing overlapping minimize attempts while one is in flight.
+    @Published private(set) var isAttemptingMinimize = false
     /// The user left the tutorial with Skip; the success step then neither
     /// claims it worked nor celebrates.
     @Published private(set) var demoWasSkipped = false
@@ -683,15 +706,21 @@ final class OnboardingTryMinimizeModel: ObservableObject {
         showsStuckOptions = true
     }
 
+    func setAttemptingMinimize(_ attempting: Bool) {
+        isAttemptingMinimize = attempting
+    }
+
     func markDemoSkipped() {
         showsRetryHint = false
         showsStuckOptions = false
+        isAttemptingMinimize = false
         demoWasSkipped = true
     }
 
     func reset() {
         showsRetryHint = false
         showsStuckOptions = false
+        isAttemptingMinimize = false
         demoWasSkipped = false
     }
 }
@@ -710,7 +739,11 @@ final class OnboardingWindowController {
     private var minimizeReturnSession = OnboardingMinimizeReturnSession()
     private let tryMinimizeModel = OnboardingTryMinimizeModel()
     private var activationConfirmationTask: Task<Void, Never>?
+    private var minimizeWatchdogWorkItem: DispatchWorkItem?
     private var returnTimeoutWorkItem: DispatchWorkItem?
+    private var currentAttemptID: UUID?
+    private var isRecoveringFromTimeout = false
+    private let minimizeWatchdogTimeout: TimeInterval = 2.0
     private let returnTimeout: TimeInterval = 10
     private var shouldRestoreActivationPolicyOnClose = false
     private var analyticsSession: KikiAnalyticsSessionID?
@@ -726,6 +759,7 @@ final class OnboardingWindowController {
     /// hand-off went; both explain a timeout in `onboarding demo timed out`.
     private var demoTimeouts = 0
     private var demoHandoff: CommandReopenEvent.DemoHandoff = .pending
+    private var demoLastPhase: CommandReopenEvent.DemoPhase = .idle
 
 #if DEBUG
     private var isRelaunchingForOnboarding = false
@@ -793,6 +827,9 @@ final class OnboardingWindowController {
         analyticsDemoSucceeded = false
         demoTimeouts = 0
         demoHandoff = .pending
+        demoLastPhase = .idle
+        currentAttemptID = nil
+        isRecoveringFromTimeout = false
         tryMinimizeModel.reset()
         analytics.track(KikiStandardEvent.onboardingStarted(session: session))
         analyticsStepCancellable = coordinator.$currentStepIndex.sink { [weak self] index in
@@ -849,8 +886,30 @@ final class OnboardingWindowController {
     /// minimize animation. That leaves the return target frontmost when the
     /// user presses Cmd+Tab, without hiding the animation.
     private func miniaturizeTutorialWindow() {
-        // The button delays the minimize; a skip in between has left the step.
-        guard isWaitingForCommandTabReturn, let window = coordinator?.window else { return }
+        // The button or a fast click can race with leaving the step or an
+        // in-flight attempt; arm exactly one attempt at a time.
+        guard isWaitingForCommandTabReturn,
+              !tryMinimizeModel.isAttemptingMinimize,
+              let window = coordinator?.window else { return }
+
+        cancelMinimizeWatchdog()
+        cancelReturnTimeout()
+        cancelActivationConfirmation()
+
+        let attemptID = UUID()
+        currentAttemptID = attemptID
+        isRecoveringFromTimeout = false
+        demoHandoff = .pending
+        demoLastPhase = .miniaturizing
+        minimizeReturnSession.reset()
+        tryMinimizeModel.clearRetryHint()
+        tryMinimizeModel.setAttemptingMinimize(true)
+
+        if NSApp.activationPolicy() != .regular {
+            NSApp.setActivationPolicy(.regular)
+        }
+
+        scheduleMinimizeWatchdog(for: attemptID)
         window.styleMask = Self.styleMaskEnablingMiniaturization(window.styleMask)
         window.miniaturize(nil)
     }
@@ -863,6 +922,9 @@ final class OnboardingWindowController {
 
     private func prepareRegularOnboardingSession() {
         appToReturnToAfterMinimize = Self.bestReturnTargetBeforeActivatingSelf()
+        if NSApp.activationPolicy() != .regular {
+            NSApp.setActivationPolicy(.regular)
+        }
         NSApp.windows.forEach { $0.orderOut(nil) }
         shouldRestoreActivationPolicyOnClose = true
     }
@@ -937,6 +999,16 @@ final class OnboardingWindowController {
             })
 
             observers.append(NotificationCenter.default.addObserver(
+                forName: NSWindow.didDeminiaturizeNotification,
+                object: window,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.handleWindowDidDeminiaturize()
+                }
+            })
+
+            observers.append(NotificationCenter.default.addObserver(
                 forName: NSWindow.willCloseNotification,
                 object: window,
                 queue: .main
@@ -954,6 +1026,15 @@ final class OnboardingWindowController {
     }
 
     private func handleApplicationDidBecomeActive() {
+        completeTutorialReturnIfAwaiting(source: "app activation")
+    }
+
+    private func handleWindowDidDeminiaturize() {
+        guard !isRecoveringFromTimeout else { return }
+        completeTutorialReturnIfAwaiting(source: "window deminiaturize")
+    }
+
+    private func completeTutorialReturnIfAwaiting(source: String) {
         guard let coordinator,
               let window = coordinator.window,
               isWaitingForCommandTabReturn,
@@ -961,7 +1042,11 @@ final class OnboardingWindowController {
             return
         }
 
+        currentAttemptID = nil
+        cancelMinimizeWatchdog()
         cancelReturnTimeout()
+        cancelActivationConfirmation()
+        tryMinimizeModel.setAttemptingMinimize(false)
         tryMinimizeModel.clearRetryHint()
         if window.isMiniaturized {
             window.deminiaturize(nil)
@@ -972,75 +1057,127 @@ final class OnboardingWindowController {
             durationMs: Int(Date().timeIntervalSince(analyticsStartedAt) * 1000)
         ))
         coordinator.advance()
-        AppLogger.lifecycle.notice("Onboarding minimize tutorial completed after app activation.")
+        AppLogger.lifecycle.notice("Onboarding minimize tutorial completed after \(source).")
     }
 
     private func handleWindowDidMiniaturize() {
-        guard isWaitingForCommandTabReturn else {
+        guard isWaitingForCommandTabReturn,
+              let attemptID = currentAttemptID,
+              demoLastPhase == .miniaturizing else {
             return
         }
 
+        cancelMinimizeWatchdog()
         tryMinimizeModel.clearRetryHint()
         minimizeReturnSession.recordWindowDidMiniaturize()
         demoHandoff = .pending
-        scheduleReturnTimeout()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
-            self?.handOffToReturnTargetAfterMiniaturizing()
-        }
-        AppLogger.lifecycle.debug("Onboarding minimize tutorial is awaiting app activation.")
+        demoLastPhase = .handingOff
+        handOffToReturnTargetAfterMiniaturizing(attemptID: attemptID)
+        AppLogger.lifecycle.debug("Onboarding minimize tutorial minimized; handing off foreground activation.")
     }
 
     /// Miniaturize while Command Reopen is still active so AppKit can show the
     /// native Dock animation. Once it finishes, hand focus to the previously
     /// active app; that makes Command Reopen the next Cmd+Tab destination.
-    private func handOffToReturnTargetAfterMiniaturizing() {
-        guard isWaitingForCommandTabReturn,
+    private func handOffToReturnTargetAfterMiniaturizing(attemptID: UUID) {
+        guard currentAttemptID == attemptID,
+              isWaitingForCommandTabReturn,
               minimizeReturnSession.isAwaitingApplicationReturn else {
+            return
+        }
+
+        // If the user already switched to another eligible app during the
+        // minimize animation, respect their foreground choice instead of
+        // overriding it with the earlier target.
+        if let frontmost = NSWorkspace.shared.frontmostApplication,
+           Self.isEligibleReturnTarget(frontmost) {
+            demoHandoff = .confirmed
+            demoLastPhase = .awaitingReturn
+            scheduleReturnTimeout(for: attemptID)
             return
         }
 
         guard let target = returnTargetOrFinder() else {
             demoHandoff = .noTarget
-            tryMinimizeModel.showRetryHint()
             AppLogger.lifecycle.error("Onboarding activation hand-off has no eligible return target.")
+            recoverTutorialWindow(for: attemptID, logReason: "no eligible return target")
             return
         }
 
         confirmActivation(of: target) { [weak self] didActivate in
-            guard let self else { return }
+            guard let self, self.currentAttemptID == attemptID else { return }
             self.demoHandoff = didActivate ? .confirmed : .failed
-            guard !didActivate else { return }
-            self.tryMinimizeModel.showRetryHint()
-            AppLogger.lifecycle.error("Onboarding return-target activation was not confirmed.")
+            guard didActivate else {
+                AppLogger.lifecycle.error("Onboarding return-target activation was not confirmed.")
+                self.recoverTutorialWindow(for: attemptID, logReason: "return-target activation failed")
+                return
+            }
+            self.demoLastPhase = .awaitingReturn
+            self.scheduleReturnTimeout(for: attemptID)
         }
     }
 
-    /// If the user does not return with a single Cmd+Tab press, recover the
+    /// If the user does not return (or minimize/handoff fails), recover the
     /// window so the tutorial is never a dead end: bring it back to the front,
-    /// stay on the same step, and surface a gentle retry hint.
-    private func handleReturnTimeout() {
-        guard isWaitingForCommandTabReturn,
-              minimizeReturnSession.recordReturnTimeout() else {
-            return
-        }
-        returnTimeoutWorkItem = nil
+    /// stay on the same step, and surface retry + skip options.
+    private func handleReturnTimeout(for attemptID: UUID) {
+        guard currentAttemptID == attemptID else { return }
+        recoverTutorialWindow(for: attemptID, logReason: "return timed out")
+    }
 
-        guard let window = coordinator?.window else {
-            return
-        }
-        if window.isMiniaturized {
-            window.deminiaturize(nil)
-        }
-        NSApplication.shared.activate(ignoringOtherApps: true)
-        window.makeKeyAndOrderFront(nil)
+    private func handleMinimizeWatchdogTimeout(for attemptID: UUID) {
+        guard currentAttemptID == attemptID,
+              demoLastPhase == .miniaturizing,
+              isWaitingForCommandTabReturn else { return }
+        minimizeWatchdogWorkItem = nil
+        currentAttemptID = nil
+        minimizeReturnSession.reset()
+        tryMinimizeModel.setAttemptingMinimize(false)
         tryMinimizeModel.showRetryHint()
         tryMinimizeModel.showStuckOptions()
         demoTimeouts += 1
         CommandReopenAnalytics.track(CommandReopenEvent.onboardingDemoTimedOut(
             attempt: demoTimeouts,
-            handoff: demoHandoff
+            handoff: demoHandoff,
+            activationPolicy: Self.currentActivationPolicyLabel,
+            phase: demoLastPhase
         ))
-        AppLogger.lifecycle.notice("Onboarding minimize tutorial timed out; recovered window for retry.")
+        AppLogger.lifecycle.notice("Onboarding minimize request did not produce a miniaturize notification; reset attempt for retry.")
+    }
+
+    private func recoverTutorialWindow(for attemptID: UUID, logReason: String) {
+        guard currentAttemptID == attemptID,
+              isWaitingForCommandTabReturn,
+              minimizeReturnSession.recordReturnTimeout() else {
+            return
+        }
+        currentAttemptID = nil
+        cancelMinimizeWatchdog()
+        cancelReturnTimeout()
+        cancelActivationConfirmation()
+
+        guard let window = coordinator?.window else {
+            tryMinimizeModel.setAttemptingMinimize(false)
+            return
+        }
+        isRecoveringFromTimeout = true
+        if window.isMiniaturized {
+            window.deminiaturize(nil)
+        }
+        NSApplication.shared.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        isRecoveringFromTimeout = false
+        tryMinimizeModel.setAttemptingMinimize(false)
+        tryMinimizeModel.showRetryHint()
+        tryMinimizeModel.showStuckOptions()
+        demoTimeouts += 1
+        CommandReopenAnalytics.track(CommandReopenEvent.onboardingDemoTimedOut(
+            attempt: demoTimeouts,
+            handoff: demoHandoff,
+            activationPolicy: Self.currentActivationPolicyLabel,
+            phase: demoLastPhase
+        ))
+        AppLogger.lifecycle.notice("Onboarding minimize tutorial recovered (\(logReason)).")
     }
 
     /// Leaves the tutorial for the success step in its skipped form, which
@@ -1048,23 +1185,43 @@ final class OnboardingWindowController {
     /// first Cmd+Tab after onboarding still restores windows.
     private func skipDemo() {
         guard let coordinator, isWaitingForCommandTabReturn else { return }
+        currentAttemptID = nil
+        cancelMinimizeWatchdog()
         cancelReturnTimeout()
         cancelActivationConfirmation()
         minimizeReturnSession.reset()
         tryMinimizeModel.markDemoSkipped()
+        isRecoveringFromTimeout = true
         if let window = coordinator.window, window.isMiniaturized {
             window.deminiaturize(nil)
         }
+        isRecoveringFromTimeout = false
         CommandReopenAnalytics.track(CommandReopenEvent.onboardingDemoSkipped(timeouts: demoTimeouts))
         coordinator.advance()
         AppLogger.lifecycle.notice("Onboarding minimize tutorial skipped after \(self.demoTimeouts) timeouts.")
     }
 
-    private func scheduleReturnTimeout() {
+    private func scheduleMinimizeWatchdog(for attemptID: UUID) {
+        minimizeWatchdogWorkItem?.cancel()
+        let workItem = DispatchWorkItem { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.handleMinimizeWatchdogTimeout(for: attemptID)
+            }
+        }
+        minimizeWatchdogWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + minimizeWatchdogTimeout, execute: workItem)
+    }
+
+    private func cancelMinimizeWatchdog() {
+        minimizeWatchdogWorkItem?.cancel()
+        minimizeWatchdogWorkItem = nil
+    }
+
+    private func scheduleReturnTimeout(for attemptID: UUID) {
         returnTimeoutWorkItem?.cancel()
         let workItem = DispatchWorkItem { [weak self] in
             Task { @MainActor [weak self] in
-                self?.handleReturnTimeout()
+                self?.handleReturnTimeout(for: attemptID)
             }
         }
         returnTimeoutWorkItem = workItem
@@ -1076,12 +1233,39 @@ final class OnboardingWindowController {
         returnTimeoutWorkItem = nil
     }
 
+    private static var currentActivationPolicyLabel: CommandReopenEvent.DemoActivationPolicyLabel {
+        switch NSApp.activationPolicy() {
+        case .regular: .regular
+        case .accessory: .accessory
+        case .prohibited: .prohibited
+        @unknown default: .unknown
+        }
+    }
+
     private func handleWindowWillClose() {
         reportCompletion(.closed)
+        // Persist onboarding seen on manual close without firing `onFinished`
+        // (which opens Settings). Leaving `hasSeenOnboarding` false re-opens
+        // Welcome on every future launch and permanently blocks the expired
+        // paywall (`!isFirstLaunch`).
+#if DEBUG
+        if DebugNewInstallSession.isActive {
+#if APPSTORE
+            CommandAccessModel.shared.finishOnboardingWithoutTrial()
+#endif
+        } else {
+            UserDefaults.standard.set(true, forKey: AppDefaults.RawKey.hasSeenOnboarding)
+        }
+#else
+        UserDefaults.standard.set(true, forKey: AppDefaults.RawKey.hasSeenOnboarding)
+#endif
         startTrialIfLeftWithoutChoice(trigger: .onboardingWindowClosed)
         removeObservers()
+        currentAttemptID = nil
+        cancelMinimizeWatchdog()
         cancelActivationConfirmation()
         cancelReturnTimeout()
+        isRecoveringFromTimeout = false
         tryMinimizeModel.reset()
         appToReturnToAfterMinimize = nil
         minimizeReturnSession.reset()
@@ -1102,8 +1286,11 @@ final class OnboardingWindowController {
         ActivationMonitor.shared.setOnboardingSessionActive(false)
         restoreActivationPolicyIfNeeded()
         coordinator = nil
+        currentAttemptID = nil
+        cancelMinimizeWatchdog()
         cancelActivationConfirmation()
         cancelReturnTimeout()
+        isRecoveringFromTimeout = false
         tryMinimizeModel.reset()
         minimizeReturnSession.reset()
 
@@ -1157,8 +1344,9 @@ final class OnboardingWindowController {
                     Self.requestActivation(of: target)
                 }
 
-                if NSWorkspace.shared.frontmostApplication?.processIdentifier
-                    == target.processIdentifier {
+                if let frontmost = NSWorkspace.shared.frontmostApplication,
+                   frontmost.processIdentifier == target.processIdentifier
+                    || Self.isEligibleReturnTarget(frontmost) {
                     self.activationConfirmationTask = nil
                     completion(true)
                     return
@@ -1215,11 +1403,18 @@ final class OnboardingWindowController {
 
     private static func isEligibleReturnTarget(_ app: NSRunningApplication) -> Bool {
         guard !app.isTerminated,
+              app.activationPolicy == .regular,
               let bundleID = app.bundleIdentifier,
               bundleID != Bundle.main.bundleIdentifier else {
             return false
         }
 
         return !ActivationMonitor.isIgnoredBundleID(bundleID)
+            && !HelperProcessFilter.isHelperLike(
+                bundleID: bundleID,
+                bundleURL: app.bundleURL,
+                localizedName: app.localizedName,
+                activationPolicy: app.activationPolicy
+            )
     }
 }

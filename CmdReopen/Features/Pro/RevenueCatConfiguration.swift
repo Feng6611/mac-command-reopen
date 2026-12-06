@@ -31,7 +31,7 @@ enum RevenueCatConfiguration {
     nonisolated static let offeringIdentifier = "default"
     nonisolated static let yearlyProductIdentifier = "com.dev.kkuk.CommandReopen.yearly"
     nonisolated static let lifetimeProductIdentifier = "com.dev.kkuk.CommandReopen.lifetime"
-    /// The win-back SKU: the same lifetime unlock at 20% off, sold only from
+    /// The win-back SKU: the same lifetime unlock at a lower price, sold only from
     /// the retention card during its two-day window. A separate product
     /// rather than a code because macOS has no in-app redemption sheet — a
     /// code would send the user hunting for the App Store's redeem screen at

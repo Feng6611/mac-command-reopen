@@ -30,7 +30,7 @@ struct ProAccessDebugRows: View {
             Button(appLanguage.string(localized: "Onboarding"), action: onPresentOnboarding)
             Button(appLanguage.string(localized: "Paywall"), action: onPresentPaywall)
             Button(appLanguage.string(localized: "Retention offer"), action: onPresentTrialExitOffer)
-            Button(appLanguage.string(localized: "Review prompt"), action: onPresentReviewPrompt)
+            Button(appLanguage.string(localized: "System review prompt", comment: "Debug-only button that asks macOS to show its own App Store review request."), action: onPresentReviewPrompt)
         }
 
         // Presenting the retention card from "Test flows" deliberately does

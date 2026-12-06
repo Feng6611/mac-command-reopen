@@ -14,8 +14,9 @@ import SwiftUI
 /// Composed from `KikiPaywall` atoms rather than the paywall sheet: it makes
 /// one offer, not a catalog. The stats card carries the argument (what the app
 /// already did for this user), the single plan card carries the deal, and the
-/// only other way out is the free GitHub build in the footer — deliberately a
-/// text link, because it must be available without competing with the offer.
+/// shell's close button is the only other way out. The copy never names a
+/// percentage: storefront prices differ by region, so the struck-through
+/// original price beside the offer is what states the local saving.
 struct TrialExitOfferView: View {
     @ObservedObject var accessModel: CommandAccessModel
     @ObservedObject private var appLanguage = AppLanguage.shared
@@ -29,7 +30,6 @@ struct TrialExitOfferView: View {
     /// purchasable treatment while the discounted StoreKit SKU is still being
     /// prepared in App Store Connect. It never changes release behavior.
     var rendersAvailableProductForPreview = false
-    var urlOpener: any URLOpening = WorkspaceURLOpener()
 
     @State private var isPurchasing = false
     @State private var purchaseFailed = false
@@ -46,7 +46,7 @@ struct TrialExitOfferView: View {
             onClose: { dismiss() }
         ) {
             VStack(spacing: DS.Spacing.md) {
-                Text(appLanguage.string(localized: "20% off, before you go",
+                Text(appLanguage.string(localized: "A lower price, before you go",
                     comment: "Title of the win-back card opened from Settings after the trial ended."))
                     .font(.title.bold())
                     .multilineTextAlignment(.center)
@@ -80,7 +80,7 @@ struct TrialExitOfferView: View {
 
                 Button(action: purchase) {
                     KikiPaywallActionLabel(
-                        title: appLanguage.string(localized: "Unlock Lifetime with 20% Off",
+                        title: appLanguage.string(localized: "Unlock Lifetime",
                             comment: "Purchase button on the win-back card; buys the discounted lifetime unlock immediately."),
                         isLoading: isPurchasing,
                         tint: DS.Colors.brandPrimary
@@ -93,19 +93,7 @@ struct TrialExitOfferView: View {
                 .keyboardShortcut(.defaultAction)
             }
         } footer: {
-            // The way out leads to the free build, stated as an alternative
-            // rather than advertised as a free copy: naming the price here
-            // would undercut the offer directly above it for every user still
-            // deciding. The card's close button remains the plain dismissal,
-            // so this link is a route rather than the only exit.
-            Button(appLanguage.string(localized: "Other ways to use it",
-                comment: "Footer link on the win-back card leading to the free build on GitHub.")) {
-                openFreeBuild()
-            }
-            .buttonStyle(.plain)
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity)
+            EmptyView()
         }
         .onAppear {
             if marksOfferShown {
@@ -191,8 +179,8 @@ struct TrialExitOfferView: View {
             displayPrice: winbackProduct.displayPrice,
             originalPrice: comparablePrices ? fullProduct.displayPrice : nil,
             billingDetail: appLanguage.string("once"),
-            badge: appLanguage.string(localized: "20% off",
-                comment: "Badge on the win-back plan card naming the discount."),
+            badge: appLanguage.string(localized: "Limited time",
+                comment: "Badge on the win-back plan card and the menu bar upgrade item while the lower lifetime price is available. Names no percentage: the discount differs by storefront."),
             isAvailable: isWinbackProductAvailable
         )
     }
@@ -203,13 +191,6 @@ struct TrialExitOfferView: View {
             action: action,
             daysLeft: offer.daysRemaining()
         ))
-    }
-
-    private func openFreeBuild() {
-        trackAction(.freeBuild)
-        dismiss()
-        guard let url = URL(string: ExternalLinks.freeBuildURL) else { return }
-        urlOpener.open(url)
     }
 
     private func purchase() {
@@ -256,8 +237,8 @@ struct WinbackOfferRow: View {
                     Image(systemName: "tag.fill")
                         .foregroundStyle(DS.Colors.brandPrimary)
 
-                    Text(appLanguage.string(localized: "20% off lifetime",
-                        comment: "Title of the banner row that reopens the win-back offer."))
+                    Text(appLanguage.string(localized: "Lifetime at a lower price",
+                        comment: "Title of the banner row that reopens the win-back offer. Names no percentage: the discount differs by storefront."))
                         .font(.callout.weight(.medium))
 
                     Spacer(minLength: 0)

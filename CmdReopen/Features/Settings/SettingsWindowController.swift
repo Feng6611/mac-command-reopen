@@ -66,6 +66,7 @@ final class SettingsWindowController {
     static var shared: SettingsWindowController { AppComposition.shared.settingsWindow }
     private let navigation: SettingsNavigationModel
     private let onPrepare: () -> Void
+    private var settingsReviewTask: Task<Void, Never>?
     let coordinator: KikiSettingsCoordinator<SettingsTab>
 
     init(navigation: SettingsNavigationModel, onPrepare: @escaping () -> Void) {
@@ -104,6 +105,23 @@ final class SettingsWindowController {
     func show(initialTab: SettingsTab? = nil, presentsPaywall: Bool = false) {
         prepareForSettingsScene(initialTab: initialTab, presentsPaywall: presentsPaywall)
         coordinator.open()
+        guard !presentsPaywall else { return }
+        scheduleSettingsReviewRequest()
+    }
+
+    private func scheduleSettingsReviewRequest() {
+        settingsReviewTask?.cancel()
+        settingsReviewTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            guard !Task.isCancelled,
+                  let self,
+                  self.isVisible,
+                  NSApp.keyWindow != nil,
+                  !self.navigation.isPresenting else {
+                return
+            }
+            _ = ReopenStatsStore.shared.requestReviewIfEligible(for: .settingsOpened)
+        }
     }
 }
 

@@ -116,6 +116,42 @@ enum WindowInspector {
         return false
     }
 
+    /// Checks whether the process owns any off-screen standard layer-0 window
+    /// (e.g. minimized or on another Space). Used solely for zero-permission
+    /// failure diagnostics after `no_window_observed`.
+    static func hasOffscreenStandardWindow(
+        ownerPID: pid_t,
+        windowInfoList: [[String: Any]],
+        minimumDimension: CGFloat = minimumVisibleWindowDimension
+    ) -> Bool {
+        for windowInfo in windowInfoList {
+            guard let windowPID = windowOwnerPID(from: windowInfo),
+                  windowPID == ownerPID else {
+                continue
+            }
+
+            let isOnScreen = (windowInfo[kCGWindowIsOnscreen as String] as? Bool) ?? true
+            guard !isOnScreen else { continue }
+
+            let alpha = (windowInfo[kCGWindowAlpha as String] as? NSNumber)?.doubleValue
+                ?? (windowInfo[kCGWindowAlpha as String] as? Double)
+                ?? 1
+            guard alpha > 0 else { continue }
+
+            let layer = (windowInfo[kCGWindowLayer as String] as? NSNumber)?.intValue
+                ?? (windowInfo[kCGWindowLayer as String] as? Int)
+                ?? 0
+            guard layer == 0,
+                  let bounds = windowBounds(from: windowInfo),
+                  bounds.width >= minimumDimension,
+                  bounds.height >= minimumDimension else {
+                continue
+            }
+            return true
+        }
+        return false
+    }
+
     static func windowOwnerPID(from windowInfo: [String: Any]) -> pid_t? {
         if let pidNumber = windowInfo[kCGWindowOwnerPID as String] as? NSNumber {
             return pid_t(pidNumber.int32Value)

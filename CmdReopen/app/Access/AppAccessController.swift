@@ -22,6 +22,7 @@ final class AppAccessController: ObservableObject, FeatureAvailabilityProviding 
 
     let distributionChannel: DistributionChannel
 
+    private let defaults: UserDefaults
     private let commerceStateSourceFactory: (() -> CommerceStateSource?)?
     private var resolvedCommerceStateSource: CommerceStateSource?
     private var didResolveCommerceStateSource = false
@@ -76,18 +77,24 @@ final class AppAccessController: ObservableObject, FeatureAvailabilityProviding 
     var shouldShowOnboarding: Bool {
         switch distributionChannel {
         case .appStore:
-            resolvedCommerceStateSource?.isFirstLaunch ?? false
+            if let resolvedCommerceStateSource {
+                return resolvedCommerceStateSource.isFirstLaunch
+            }
+            return !defaults.bool(forKey: AppDefaults.RawKey.hasSeenOnboarding)
         case .direct:
-            !UserDefaults.standard.bool(forKey: AppDefaults.RawKey.hasSeenOnboarding)
+            return !defaults.bool(forKey: AppDefaults.RawKey.hasSeenOnboarding)
         }
     }
 
     init(
         distributionChannel: DistributionChannel = .current,
+        defaults: UserDefaults = .standard,
         commerceStateSource: CommerceStateSource? = nil,
         commerceStateSourceFactory: (() -> CommerceStateSource?)? = nil
     ) {
+        AppDefaults.migrateLegacyKeys(in: defaults)
         self.distributionChannel = distributionChannel
+        self.defaults = defaults
         self.commerceStateSourceFactory = commerceStateSourceFactory ?? { commerceStateSource }
         self.resolvedCommerceStateSource = commerceStateSource
         self.didResolveCommerceStateSource = commerceStateSource != nil || commerceStateSourceFactory == nil

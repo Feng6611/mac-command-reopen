@@ -73,8 +73,6 @@ struct SettingsTabContent: View {
                 )
                 .onChange(of: launchAtLoginManager.isEnabled) { isEnabled in
                     CommandReopenAnalytics.track(CommandReopenEvent.settingChanged(.launchAtLogin, enabled: isEnabled))
-                    guard isEnabled else { return }
-                    _ = ReopenStatsStore.shared.requestReviewIfEligible(for: .launchAtLoginEnabled)
                 }
                 // The icon is a shortcut into Settings, not the only entrance:
                 // hiding it moves that job onto launching the app again, which the

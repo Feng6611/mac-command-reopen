@@ -86,13 +86,29 @@ enum CommandReopenEvent: KikiAnalyticsEvent {
     enum ErrorCategory: String {
         case network, unavailable, notAllowed = "not_allowed", noActivePurchase = "no_active_purchase", other
     }
-    enum WinbackAction: String { case purchase, freeBuild = "free_build", dismiss, reopened }
+    enum WinbackAction: String { case purchase, dismiss, reopened }
     enum Setting: String {
         case launchAtLogin = "launch_at_login", showMenuBarIcon = "show_menu_bar_icon"
         case returnFocus = "return_focus", language
     }
-    enum ReviewKind: String { case custom, systemRequest = "system_request" }
-    enum ReviewAction: String { case review, notNow = "not_now" }
+    enum ReviewTriggerLabel: String {
+        case purchaseCompleted = "purchase_completed"
+        case statsOpened = "stats_opened"
+        case settingsOpened = "settings_opened"
+        case reopenMilestone = "reopen_milestone"
+    }
+    enum ReviewHost: String { case window, legacy }
+    enum OnboardingMigrationReason: String {
+        case existingTrial = "existing_trial"
+        case existingUsage = "existing_usage"
+    }
+    enum DemoActivationPolicyLabel: String { case regular, accessory, prohibited, unknown }
+    enum DemoPhase: String {
+        case idle
+        case miniaturizing
+        case handingOff = "handing_off"
+        case awaitingReturn = "awaiting_return"
+    }
     enum HintKind: String { case firstSuccess = "first_success", returnTip = "return_tip" }
     /// Whether the tutorial managed to hand the foreground to another app after
     /// minimizing, so a single Cmd+Tab would come back to Command Reopen.
@@ -106,8 +122,14 @@ enum CommandReopenEvent: KikiAnalyticsEvent {
 
     case onboardingStepViewed(session: KikiAnalyticsSessionID, step: OnboardingStep)
     case onboardingDemoSucceeded(durationMs: Int)
-    case onboardingDemoTimedOut(attempt: Int, handoff: DemoHandoff)
+    case onboardingDemoTimedOut(
+        attempt: Int,
+        handoff: DemoHandoff,
+        activationPolicy: DemoActivationPolicyLabel? = nil,
+        phase: DemoPhase? = nil
+    )
     case onboardingDemoSkipped(timeouts: Int)
+    case onboardingMigrated(reason: OnboardingMigrationReason)
     case storyOpened(source: DevelopmentStory.Source, language: DevelopmentStory.Language)
     case onboardingCompleted(
         session: KikiAnalyticsSessionID, outcome: OnboardingOutcome, lastStep: OnboardingStep,
@@ -133,8 +155,12 @@ enum CommandReopenEvent: KikiAnalyticsEvent {
     case settingChanged(Setting, enabled: Bool)
     case languageChanged(SupportedLanguage)
     case excludedAppsChanged(count: Int)
-    case reviewPromptShown(ReviewKind)
-    case reviewPromptAction(ReviewAction)
+    case reviewPromptRequested(
+        trigger: ReviewTriggerLabel,
+        host: ReviewHost,
+        reopenCount: Int,
+        activeDays: Int
+    )
     case reopenHintShown(HintKind)
 
     var name: String {
@@ -143,6 +169,7 @@ enum CommandReopenEvent: KikiAnalyticsEvent {
         case .onboardingDemoSucceeded: "onboarding demo succeeded"
         case .onboardingDemoTimedOut: "onboarding demo timed out"
         case .onboardingDemoSkipped: "onboarding demo skipped"
+        case .onboardingMigrated: "onboarding migrated"
         case .storyOpened: "story opened"
         case .onboardingCompleted: "onboarding completed"
         case .trialStarted: "trial started"
@@ -158,8 +185,7 @@ enum CommandReopenEvent: KikiAnalyticsEvent {
         case .reopenToggled: "reopen toggled"
         case .settingChanged, .languageChanged: "setting changed"
         case .excludedAppsChanged: "excluded apps changed"
-        case .reviewPromptShown: "review prompt shown"
-        case .reviewPromptAction: "review prompt action"
+        case .reviewPromptRequested: "review prompt requested"
         case .reopenHintShown: "reopen hint shown"
         }
     }
@@ -170,10 +196,17 @@ enum CommandReopenEvent: KikiAnalyticsEvent {
             ["session_id": .sessionID(session), "step": .enum(step)]
         case let .onboardingDemoSucceeded(durationMs):
             ["duration_ms": .int(durationMs)]
-        case let .onboardingDemoTimedOut(attempt, handoff):
-            ["attempt": .int(attempt), "handoff": .enum(handoff)]
+        case let .onboardingDemoTimedOut(attempt, handoff, activationPolicy, phase):
+            Self.compact([
+                "attempt": .int(attempt),
+                "handoff": .enum(handoff),
+                "activation_policy": activationPolicy.map { .enum($0) },
+                "last_phase": phase.map { .enum($0) }
+            ])
         case let .onboardingDemoSkipped(timeouts):
             ["timeouts": .int(timeouts)]
+        case let .onboardingMigrated(reason):
+            ["reason": .enum(reason)]
         case let .storyOpened(source, language):
             ["source": .enum(source), "language": .enum(language)]
         case let .onboardingCompleted(session, outcome, lastStep, launchAtLogin, durationMs, demoSucceeded):
@@ -207,8 +240,13 @@ enum CommandReopenEvent: KikiAnalyticsEvent {
         case .reopenOpportunity:
             [:]
         case let .reopenResult(result):
-            ["result": .enum(result.outcome), "reason": .enum(result.reason),
-             "duration_ms": .int(result.durationMs), "daily_attempt_index": .int(result.dailyAttemptIndex)]
+            Self.compact([
+                "result": .enum(result.outcome),
+                "reason": .enum(result.reason),
+                "duration_ms": .int(result.durationMs),
+                "daily_attempt_index": .int(result.dailyAttemptIndex),
+                "offscreen_window_present": result.offscreenWindowPresent.map { .bool($0) }
+            ])
         case let .appQuit(installDay):
             ["install_day": .int(installDay)]
         case let .winbackOfferShown(count):
@@ -223,10 +261,13 @@ enum CommandReopenEvent: KikiAnalyticsEvent {
             ["setting": .enum(Setting.language), "language": .enum(language)]
         case let .excludedAppsChanged(count):
             ["count_bucket": .bucket(count)]
-        case let .reviewPromptShown(kind):
-            ["kind": .enum(kind)]
-        case let .reviewPromptAction(action):
-            ["action": .enum(action)]
+        case let .reviewPromptRequested(trigger, host, reopenCount, activeDays):
+            [
+                "trigger": .enum(trigger),
+                "host": .enum(host),
+                "reopens_bucket": .bucket(reopenCount),
+                "active_days": .int(activeDays)
+            ]
         case let .reopenHintShown(kind):
             ["kind": .enum(kind)]
         }
@@ -234,7 +275,7 @@ enum CommandReopenEvent: KikiAnalyticsEvent {
 
     var frequency: KikiAnalyticsFrequency {
         switch self {
-        case .onboardingDemoSucceeded, .trialStarted, .trialEnded, .winbackOfferShown: .oncePerInstall
+        case .onboardingDemoSucceeded, .onboardingMigrated, .trialStarted, .trialEnded, .winbackOfferShown: .oncePerInstall
         case .onboardingCompleted(_, .finished, _, _, _, _): .oncePerInstall
         case let .paywallViewed(session, _, _, _): .oncePerSession(id: session.rawValue)
         case .reopenOpportunity: .oncePerLocalDay

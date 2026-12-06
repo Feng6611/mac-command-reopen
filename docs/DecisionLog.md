@@ -17,9 +17,11 @@ historical test-run logs are in git history.
   (never compiled into MAS). Snapshot window intent on mouse-down (never re-plan after Dock mutation),
   use Quartz top-left `cgEvent.location` coordinates, and never call `NSRunningApplication.activate` on
   the minimize branch.
-- **D-007 (Custom review prompt boundary)**: One-time custom review intro carries an accepted App Review
-  Guideline 5.6.1 risk; never filter by user sentiment, never ask for star ratings, and never trigger on
-  login-item launch or expired access (D-011).
+- **D-007 (System-only review prompt, superseded 1.5.7)**: Custom automatic review prompt removed (5.6.1
+  risk with negative empirical ROI). Use StoreKit's native prompt only (`KikiReviewRequestPolicy` +
+  `KikiSystemReviewRequest`), gated on ≥10 reopens, ≥2 active days, progressive 2d → 7d cooldown,
+  max 3/year, never on launch or expired access (D-011); purchase completion bypasses cooldown while
+  respecting the annual cap. Persistent manual "Rate on App Store" remains in the menu bar.
 - **D-009 (Silent login-item launch)**: Read `keyAELaunchedAsLogInItem` (`lgit`) before the first
   run-loop turn so login-item launches stay silent when the menu bar icon is hidden.
 - **D-011 (Pro owners view)**: Owners see `ProAccessStatusView`, never `KikiAccessPaywallSheet` or
