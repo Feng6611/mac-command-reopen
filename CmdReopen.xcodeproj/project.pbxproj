@@ -36,8 +36,6 @@
 		8E10000D2F6000010099C190 /* KikiAnalytics in Frameworks */ = {isa = PBXBuildFile; productRef = 8E1000012F6000010099C190 /* KikiAnalytics */; };
 		8E10000E2F6000010099C190 /* KikiAnalyticsTesting in Frameworks */ = {isa = PBXBuildFile; productRef = 8E1000032F6000010099C190 /* KikiAnalyticsTesting */; };
 		9B1000012F2000010099C190 /* CommandReopenNew.icon in Resources */ = {isa = PBXBuildFile; fileRef = 7408919C2F0645A90099E62A /* CommandReopenNew.icon */; };
-		9C2010012F3400010099C190 /* LaunchAtLogin in Frameworks */ = {isa = PBXBuildFile; productRef = 9C2010042F3400010099C190 /* LaunchAtLogin */; };
-		9C2010022F3400010099C190 /* LaunchAtLogin in Frameworks */ = {isa = PBXBuildFile; productRef = 9C2010042F3400010099C190 /* LaunchAtLogin */; };
 		9C2010062F3401010099C190 /* Defaults in Frameworks */ = {isa = PBXBuildFile; productRef = 9C2010082F3401010099C190 /* Defaults */; };
 		9C2010072F3401010099C190 /* Defaults in Frameworks */ = {isa = PBXBuildFile; productRef = 9C2010082F3401010099C190 /* Defaults */; };
 		A1C0A00130D1A0010099C190 /* KikiAuthorization in Frameworks */ = {isa = PBXBuildFile; productRef = A1C0A00230D1A0010099C190 /* KikiAuthorization */; };
@@ -92,7 +90,6 @@
 				8D3000162F4400010099C190 /* KikiWindow in Frameworks */,
 				8D3000172F4400010099C190 /* KikiDesign in Frameworks */,
 				8D30001D2F4400010099C190 /* KikiReview in Frameworks */,
-				9C2010012F3400010099C190 /* LaunchAtLogin in Frameworks */,
 				9C2010062F3401010099C190 /* Defaults in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -121,7 +118,6 @@
 				8D30001B2F4400010099C190 /* KikiWindow in Frameworks */,
 				8D30001C2F4400010099C190 /* KikiDesign in Frameworks */,
 				8D30001E2F4400010099C190 /* KikiReview in Frameworks */,
-				9C2010022F3400010099C190 /* LaunchAtLogin in Frameworks */,
 				9C2010072F3401010099C190 /* Defaults in Frameworks */,
 				747A0FCA303DDD92002F75DA /* KikiMenuBar in Frameworks */,
 			);
@@ -190,7 +186,6 @@
 				8D30000D2F4400010099C190 /* KikiDesign */,
 				8D30000F2F4400010099C190 /* KikiReview */,
 				8D30000E2F4400010099C190 /* KikiMenuBar */,
-				9C2010042F3400010099C190 /* LaunchAtLogin */,
 				9C2010082F3401010099C190 /* Defaults */,
 				CF5000022F5900010099C190 /* ConfettiSwiftUI */,
 			);
@@ -252,7 +247,6 @@
 				A1C0A00230D1A0010099C190 /* KikiAuthorization */,
 				8E1000012F6000010099C190 /* KikiAnalytics */,
 				8E1000022F6000010099C190 /* KikiPostHog */,
-				9C2010042F3400010099C190 /* LaunchAtLogin */,
 				9C2010082F3401010099C190 /* Defaults */,
 				CF5000022F5900010099C190 /* ConfettiSwiftUI */,
 			);
@@ -305,7 +299,6 @@
 				8D3000042F4400010099C190 /* XCRemoteSwiftPackageReference "KikiCommerceKit" */,
 				8D3000052F4400010099C190 /* XCRemoteSwiftPackageReference "Kiki_mackit" */,
 				8E1000002F6000010099C190 /* XCRemoteSwiftPackageReference "KikiAnalyticsKit" */,
-				9C2010032F3400010099C190 /* XCRemoteSwiftPackageReference "LaunchAtLogin-Modern" */,
 				9C2010092F3401010099C190 /* XCRemoteSwiftPackageReference "Defaults" */,
 				CF5000012F5900010099C190 /* XCRemoteSwiftPackageReference "ConfettiSwiftUI" */,
 			);
@@ -1108,14 +1101,6 @@
 				version = 0.1.1;
 			};
 		};
-		9C2010032F3400010099C190 /* XCRemoteSwiftPackageReference "LaunchAtLogin-Modern" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/Feng6611/LaunchAtLogin-Modern";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 1.1.0;
-			};
-		};
 		9C2010092F3401010099C190 /* XCRemoteSwiftPackageReference "Defaults" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/Feng6611/Defaults";
@@ -1204,11 +1189,6 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 8E1000002F6000010099C190 /* XCRemoteSwiftPackageReference "KikiAnalyticsKit" */;
 			productName = KikiAnalyticsTesting;
-		};
-		9C2010042F3400010099C190 /* LaunchAtLogin */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 9C2010032F3400010099C190 /* XCRemoteSwiftPackageReference "LaunchAtLogin-Modern" */;
-			productName = LaunchAtLogin;
 		};
 		9C2010082F3401010099C190 /* Defaults */ = {
 			isa = XCSwiftPackageProductDependency;
