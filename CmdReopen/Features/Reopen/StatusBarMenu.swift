@@ -22,7 +22,7 @@ final class StatusBarMenuController {
     private static let appDisplayName = "Command Reopen"
 
     private var menuBarController: KikiMenuBarController?
-    private let model = StatusBarMenuModel()
+    private lazy var model = StatusBarMenuModel()
     private weak var activationMonitor: ActivationMonitor?
     private weak var accessController: AppAccessController?
     private let iconSettings: MenuBarIconSettings
