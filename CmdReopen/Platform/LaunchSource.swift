@@ -13,7 +13,7 @@ protocol LaunchSourceProviding {
     var isLoginItemLaunch: Bool { get }
 }
 
-/// Reads the documented login-item attribute from the launch Apple Event.
+/// Reads the documented login-item marker from the launch Apple Event.
 ///
 /// `keyAELaunchedAsLogInItem` is present only in the `kAEOpenApplication`
 /// event macOS sends when the login item starts the app. That is the one launch
@@ -25,10 +25,13 @@ protocol LaunchSourceProviding {
 /// ask before the first run loop turn passes.
 struct SystemLaunchSource: LaunchSourceProviding {
     var isLoginItemLaunch: Bool {
-        guard let event = NSAppleEventManager.shared().currentAppleEvent else {
-            return false
-        }
+        Self.isLoginItemOpenEvent(NSAppleEventManager.shared().currentAppleEvent)
+    }
 
-        return event.attributeDescriptor(forKeyword: AEKeyword(keyAELaunchedAsLogInItem)) != nil
+    static func isLoginItemOpenEvent(_ event: NSAppleEventDescriptor?) -> Bool {
+        guard let event, event.eventID == kAEOpenApplication else { return false }
+        let loginItem = AEKeyword(keyAELaunchedAsLogInItem)
+        return event.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == loginItem
+            || event.attributeDescriptor(forKeyword: loginItem) != nil
     }
 }

@@ -38,6 +38,36 @@ final class LaunchAtLoginManager: ObservableObject, LaunchAtLoginManaging {
 
     static var currentlyEnabled: Bool { service.status == .enabled }
 
+    /// 1.5.0 could register the main app when onboarding appeared. The old
+    /// registration does not distinguish that path from a user opt-in.
+    static func shouldContinueLaunch(
+        isLoginItemLaunch: Bool,
+        defaults: UserDefaults = .standard,
+        status: () -> SMAppService.Status = { SMAppService.mainApp.status },
+        unregister: () throws -> Void = { try SMAppService.mainApp.unregister() }
+    ) -> Bool {
+        let migrationKey = AppDefaults.RawKey.didResetLegacyLoginItem
+        guard !defaults.bool(forKey: migrationKey) else { return true }
+
+        switch status() {
+        case .enabled, .requiresApproval:
+            do {
+                try unregister()
+                defaults.set(true, forKey: migrationKey)
+            } catch {
+                AppLogger.launchAtLogin.error(
+                    "Could not remove the old login item: \(error.localizedDescription, privacy: .public)"
+                )
+            }
+            return !isLoginItemLaunch
+        case .notRegistered, .notFound:
+            defaults.set(true, forKey: migrationKey)
+            return true
+        @unknown default:
+            return !isLoginItemLaunch
+        }
+    }
+
     @discardableResult
     func setEnabled(_ enabled: Bool) -> LaunchAtLoginOutcome {
         let service = Self.service
@@ -62,6 +92,13 @@ final class LaunchAtLoginManager: ObservableObject, LaunchAtLoginManaging {
         let status = service.status
         isEnabled = status == .enabled
         let outcome = Self.outcome(enabling: enabled, status: status, failure: failure)
+#if APPSTORE
+        // A new request from a visible control supersedes the legacy cleanup
+        // even if it failed earlier in this session.
+        if enabled && failure == nil {
+            UserDefaults.standard.set(true, forKey: AppDefaults.RawKey.didResetLegacyLoginItem)
+        }
+#endif
         AppLogger.launchAtLogin.info(
             "Set launch at login to \(enabled, privacy: .public). status=\(status.rawValue, privacy: .public) outcome=\(String(describing: outcome), privacy: .public)"
         )

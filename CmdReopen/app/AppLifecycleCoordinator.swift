@@ -100,6 +100,13 @@ final class AppLifecycleCoordinator {
     func applicationDidFinishLaunching() {
         isLoginItemLaunch = launchSource.isLoginItemLaunch
 
+#if APPSTORE
+        guard LaunchAtLoginManager.shouldContinueLaunch(isLoginItemLaunch: isLoginItemLaunch) else {
+            NSApp.terminate(nil)
+            return
+        }
+#endif
+
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "unknown"
         let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "unknown"
         AppLogger.lifecycle.notice("Application did finish launching. version=\(version) build=\(build) loginItem=\(self.isLoginItemLaunch, privacy: .public)")

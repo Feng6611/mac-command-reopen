@@ -17,6 +17,7 @@ enum AppDefaults {
         static let universalControlExcludedMigrated = "cmdreopenUniversalControlExcludedMigrated"
         static let trialStartDate = "cmdreopenTrialStartDate"
         static let hasSeenOnboarding = "cmdreopenHasSeenOnboarding"
+        static let didResetLegacyLoginItem = "cmdreopenDidResetLegacyLoginItem"
         static let preferredLanguage = "cmdreopenPreferredLanguage"
         static let showsMenuBarIcon = "cmdreopenShowsMenuBarIcon"
         static let advancedWindowRestoreEnabled = "cmdreopenAdvancedWindowRestoreEnabled"
